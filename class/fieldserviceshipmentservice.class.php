@@ -1324,14 +1324,18 @@ class FieldServiceShipmentService
 			}
 
 			// A PDF model must not undo the completion, not even by failing hard
-			// or by leaving the transaction level changed.
+			// or by an unbalanced rollback. The extra nested level absorbs that.
 			$transactionLevel = $this->db->transaction_opened;
+			$this->db->begin();
 			try {
 				if ($shipment->generateDocument($shipment->model_pdf, $outputlangs) <= 0) {
 					dol_syslog(__METHOD__.' shipment '.$shipment->ref.': '.$shipment->error, LOG_ERR);
 				}
 			} catch (Throwable $e) {
 				dol_syslog(__METHOD__.' shipment '.$shipment->ref.': '.$e->getMessage(), LOG_ERR);
+			}
+			while ($this->db->transaction_opened > $transactionLevel) {
+				$this->db->commit();
 			}
 			if ($transactionLevel > 0 && $this->db->transaction_opened > 0) {
 				$this->db->transaction_opened = $transactionLevel;
