@@ -173,6 +173,8 @@ class InterfaceFieldServiceTriggers extends DolibarrTriggers
 			return -1;
 		}
 
+		$shipmentService->generateShipmentDocuments($object);
+
 		return 1;
 	}
 

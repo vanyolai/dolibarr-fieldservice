@@ -405,6 +405,40 @@ class FieldServiceShipmentService
 	}
 
 	/**
+	 * Make the work order and its Shipment visible to each other as linked objects.
+	 *
+	 * The Shipment is stored as the source on purpose. Expedition::fetch() treats
+	 * any object that has the Shipment as target as its origin, and would then
+	 * hide all lines that have no order line.
+	 *
+	 * @param Fichinter $workOrder Intervention
+	 * @param int $shipmentId Shipment id
+	 * @return int<-1,1>
+	 */
+	private function ensureWorkOrderLink(Fichinter $workOrder, $shipmentId)
+	{
+		$sql = 'SELECT rowid FROM '.$this->db->prefix().'element_element';
+		$sql .= " WHERE sourcetype = 'shipping' AND fk_source = ".((int) $shipmentId);
+		$sql .= " AND targettype = 'fichinter' AND fk_target = ".((int) $workOrder->id);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+		$linked = $this->db->num_rows($resql) > 0;
+		$this->db->free($resql);
+
+		if (!$linked && $workOrder->add_object_linked('shipping', (int) $shipmentId) <= 0) {
+			$this->error = $workOrder->error;
+			$this->errors = $workOrder->errors;
+			return -1;
+		}
+
+		return 1;
+	}
+
+	/**
 	 * Return or create the appropriate draft Shipment.
 	 *
 	 * @param FieldServiceMaterial $material Material row
@@ -516,6 +550,47 @@ class FieldServiceShipmentService
 	}
 
 	/**
+	 * Delete a Field Service draft Shipment that has no line left.
+	 *
+	 * Without this, moving or deleting the last material row leaves an empty
+	 * Shipment that would be validated and closed together with the work order.
+	 *
+	 * @param int $shipmentId Shipment id
+	 * @param User $user Acting user
+	 * @return int<-1,1> 1 deleted, 0 nothing to do, negative on error
+	 */
+	public function deleteEmptyDraftShipment($shipmentId, User $user)
+	{
+		$sql = 'SELECT e.rowid';
+		$sql .= ' FROM '.$this->db->prefix().'expedition as e';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'fieldservice_workorder_shipment as fws ON fws.fk_expedition = e.rowid';
+		$sql .= ' LEFT JOIN '.$this->db->prefix().'expeditiondet as ed ON ed.fk_expedition = e.rowid';
+		$sql .= ' WHERE e.rowid = '.((int) $shipmentId);
+		$sql .= ' AND e.fk_statut = '.Expedition::STATUS_DRAFT;
+		$sql .= ' AND ed.rowid IS NULL';
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+		$isEmpty = $this->db->num_rows($resql) > 0;
+		$this->db->free($resql);
+		if (!$isEmpty) {
+			return 0;
+		}
+
+		$shipment = new Expedition($this->db);
+		if ($shipment->fetch((int) $shipmentId) <= 0 || $shipment->delete($user) < 0) {
+			$this->error = $shipment->error;
+			$this->errors = $shipment->errors;
+			return -1;
+		}
+
+		return 1;
+	}
+
+	/**
 	 * Synchronize one material row to its draft Shipment.
 	 *
 	 * @param FieldServiceMaterial $material Material row
@@ -548,6 +623,15 @@ class FieldServiceShipmentService
 
 		$shipment = $this->getOrCreateDraftShipment($material, $workOrder, $user);
 		if (!$shipment instanceof Expedition) {
+			return -1;
+		}
+
+		if ($this->ensureWorkOrderLink($workOrder, (int) $shipment->id) < 0) {
+			return -1;
+		}
+
+		$previousMapping = $this->fetchMaterialShipmentMapping($material->id);
+		if ($previousMapping === false) {
 			return -1;
 		}
 
@@ -638,6 +722,12 @@ class FieldServiceShipmentService
 			$this->error = $this->db->lasterror();
 			$this->cleanupCreatedShipmentLine($lineId, $user);
 			return -1;
+		}
+
+		if ($previousMapping !== null && (int) $previousMapping->fk_expedition !== (int) $shipment->id) {
+			if ($this->deleteEmptyDraftShipment((int) $previousMapping->fk_expedition, $user) < 0) {
+				return -1;
+			}
 		}
 
 		return 1;
@@ -878,7 +968,11 @@ class FieldServiceShipmentService
 	}
 
 	/**
-	 * Check whether every material row has a Shipment line mapping.
+	 * Check whether every material row has a usable Shipment line mapping.
+	 *
+	 * Dolibarr only shows lines with an order line on an order-backed Shipment.
+	 * Earlier versions put materials without one there, so the Shipment looked
+	 * empty. Such draft rows are reported as not synchronized.
 	 *
 	 * @param int $fichinterId Intervention id
 	 * @return int<-1,1>
@@ -886,12 +980,16 @@ class FieldServiceShipmentService
 	public function isMaterialSyncComplete($fichinterId)
 	{
 		$sql = 'SELECT COUNT(DISTINCT fm.rowid) as material_count,';
-		$sql .= ' COUNT(DISTINCT CASE WHEN e.rowid IS NOT NULL AND ed.rowid IS NOT NULL THEN fm.rowid END) as mapped_count';
+		$sql .= ' COUNT(DISTINCT CASE WHEN e.rowid IS NOT NULL AND ed.rowid IS NOT NULL';
+		$sql .= ' AND NOT (fm.status = '.FieldServiceMaterial::STATUS_DRAFT.' AND e.fk_statut = '.Expedition::STATUS_DRAFT;
+		$sql .= ' AND fws.fk_commande IS NOT NULL AND ed.fk_elementdet IS NULL)';
+		$sql .= ' THEN fm.rowid END) as mapped_count';
 		$sql .= ' FROM '.$this->db->prefix().'fieldservice_material as fm';
 		$sql .= ' LEFT JOIN '.$this->db->prefix().'fieldservice_material_shipment as fms ON fms.fk_material = fm.rowid';
 		$sql .= ' LEFT JOIN '.$this->db->prefix().'expedition as e ON e.rowid = fms.fk_expedition';
 		$sql .= ' LEFT JOIN '.$this->db->prefix().'expeditiondet as ed';
 		$sql .= ' ON ed.rowid = fms.fk_expeditiondet AND ed.fk_expedition = fms.fk_expedition';
+		$sql .= ' LEFT JOIN '.$this->db->prefix().'fieldservice_workorder_shipment as fws ON fws.fk_expedition = fms.fk_expedition';
 		$sql .= ' WHERE fm.fk_fichinter = '.((int) $fichinterId);
 
 		$resql = $this->db->query($sql);
@@ -1140,6 +1238,10 @@ class FieldServiceShipmentService
 			/** @var Expedition $shipment */
 			$shipment = $shipmentRow['shipment'];
 
+			if ($this->ensureWorkOrderLink($workOrder, (int) $shipment->id) < 0) {
+				return -1;
+			}
+
 			if ((int) $shipment->status === Expedition::STATUS_CANCELED) {
 				$this->error = 'FieldServiceShipmentCanceled';
 				$this->errors[] = $shipment->ref;
@@ -1188,6 +1290,44 @@ class FieldServiceShipmentService
 		return 1;
 	}
 
+	/**
+	 * Generate the PDF of every Shipment of a completed work order.
+	 *
+	 * Mirrors the Shipment card, which creates the PDF on validation. A PDF
+	 * problem is logged only: it must not undo a completed stock operation.
+	 *
+	 * @param Fichinter $workOrder Completed Intervention
+	 * @return void
+	 */
+	public function generateShipmentDocuments(Fichinter $workOrder)
+	{
+		global $conf, $langs;
+
+		if (getDolGlobalString('MAIN_DISABLE_PDF_AUTOUPDATE')) {
+			return;
+		}
+
+		$shipmentRows = $this->getShipmentsForIntervention($workOrder->id);
+		if ($shipmentRows === false) {
+			dol_syslog(__METHOD__.' '.$this->error, LOG_ERR);
+			return;
+		}
+
+		foreach ($shipmentRows as $shipmentRow) {
+			$shipment = $shipmentRow['shipment'];
+			$shipment->fetch_thirdparty();
+
+			$outputlangs = $langs;
+			if (getDolGlobalInt('MAIN_MULTILANGS') && !empty($shipment->thirdparty->default_lang)) {
+				$outputlangs = new Translate('', $conf);
+				$outputlangs->setDefaultLang($shipment->thirdparty->default_lang);
+			}
+
+			if ($shipment->generateDocument($shipment->model_pdf, $outputlangs) <= 0) {
+				dol_syslog(__METHOD__.' shipment '.$shipment->ref.': '.$shipment->error, LOG_ERR);
+			}
+		}
+	}
 
 	/**
 	 * Synchronize every editable material row of an Intervention to draft Shipments.
