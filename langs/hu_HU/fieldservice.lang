@@ -72,3 +72,4 @@ FieldServiceOrderSourceRequired=Válasszon rendelési forrást, vagy jelölje ki
 FieldServiceInvalidOrderSource=Érvénytelen rendelési forrás
 FieldServiceOrderLineProductMismatch=A kiválasztott rendelési sor nem a kiválasztott terméket tartalmazza, vagy a rendelés már nincs ehhez a munkalaphoz kapcsolva
 FieldServiceOrderLineQtyExceeded=A(z) %s rendelés %s termékéből már csak %s szállítható
+FieldServiceCloseFailed=A munkalap nem zárható le, ezért Hitelesítve állapotban marad. Ok:
