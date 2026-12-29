@@ -405,6 +405,40 @@ class FieldServiceShipmentService
 	}
 
 	/**
+	 * Make the work order and its Shipment visible to each other as linked objects.
+	 *
+	 * The Shipment is stored as the source on purpose. Expedition::fetch() treats
+	 * any object that has the Shipment as target as its origin, and would then
+	 * hide all lines that have no order line.
+	 *
+	 * @param Fichinter $workOrder Intervention
+	 * @param int $shipmentId Shipment id
+	 * @return int<-1,1>
+	 */
+	private function ensureWorkOrderLink(Fichinter $workOrder, $shipmentId)
+	{
+		$sql = 'SELECT rowid FROM '.$this->db->prefix().'element_element';
+		$sql .= " WHERE sourcetype = 'shipping' AND fk_source = ".((int) $shipmentId);
+		$sql .= " AND targettype = 'fichinter' AND fk_target = ".((int) $workOrder->id);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+		$linked = $this->db->num_rows($resql) > 0;
+		$this->db->free($resql);
+
+		if (!$linked && $workOrder->add_object_linked('shipping', (int) $shipmentId) <= 0) {
+			$this->error = $workOrder->error;
+			$this->errors = $workOrder->errors;
+			return -1;
+		}
+
+		return 1;
+	}
+
+	/**
 	 * Return or create the appropriate draft Shipment.
 	 *
 	 * @param FieldServiceMaterial $material Material row
@@ -589,6 +623,10 @@ class FieldServiceShipmentService
 
 		$shipment = $this->getOrCreateDraftShipment($material, $workOrder, $user);
 		if (!$shipment instanceof Expedition) {
+			return -1;
+		}
+
+		if ($this->ensureWorkOrderLink($workOrder, (int) $shipment->id) < 0) {
 			return -1;
 		}
 
@@ -1199,6 +1237,10 @@ class FieldServiceShipmentService
 		foreach ($shipmentRows as $shipmentRow) {
 			/** @var Expedition $shipment */
 			$shipment = $shipmentRow['shipment'];
+
+			if ($this->ensureWorkOrderLink($workOrder, (int) $shipment->id) < 0) {
+				return -1;
+			}
 
 			if ((int) $shipment->status === Expedition::STATUS_CANCELED) {
 				$this->error = 'FieldServiceShipmentCanceled';

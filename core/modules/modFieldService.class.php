@@ -81,7 +81,11 @@ class modFieldService extends DolibarrModules
 		$this->need_javascript_ajax = 0;
 		$this->warnings_activation = array();
 		$this->warnings_activation_ext = array();
-		$this->const = array();
+		// Materials without a customer order go to a standalone Shipment. Dolibarr
+		// refuses or hides those unless this option is on. An existing value is kept.
+		$this->const = array(
+			array('SHIPMENT_STANDALONE', 'chaine', '1', 'Shipments without order, needed by Field Service', 0, 'current', 0),
+		);
 
 		if (!isModEnabled('fieldservice')) {
 			$conf->fieldservice = new stdClass();
