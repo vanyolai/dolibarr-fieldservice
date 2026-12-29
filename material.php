@@ -372,12 +372,21 @@ if ($action === 'delete' && $materialid > 0) {
 		setEventMessages($langs->trans('FieldServiceOnlyDraftDeletable'), null, 'errors');
 	} else {
 		$db->begin();
-		$result = $shipmentService->removeMaterialFromDraftShipment($material->id, $user);
+		$shipmentRows = $shipmentService->getShipmentsForIntervention($object->id);
+		$result = $shipmentRows === false ? -1 : $shipmentService->removeMaterialFromDraftShipment($material->id, $user);
 		if ($result > 0) {
 			$result = $allocation->deleteDraftByMaterial($material->id);
 		}
 		if ($result > 0) {
 			$result = $material->delete($user);
+		}
+		if ($result > 0) {
+			foreach ($shipmentRows as $shipmentRow) {
+				if ($shipmentService->deleteEmptyDraftShipment((int) $shipmentRow['shipment']->id, $user) < 0) {
+					$result = -1;
+					break;
+				}
+			}
 		}
 		if ($result > 0) {
 			$db->commit();
