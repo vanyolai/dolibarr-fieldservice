@@ -546,6 +546,49 @@ class FieldServiceShipmentService
 			return -1;
 		}
 
+		return $this->applyMaterialDateToShipment($shipment);
+	}
+
+	/**
+	 * Use the date of the materials as shipping date of their Shipment.
+	 *
+	 * With several dates the latest one is used: that is when the whole Shipment
+	 * was handed over.
+	 *
+	 * @param Expedition $shipment Shipment, not closed
+	 * @param int $fallbackDate Date to use if no material has one, 0 to keep the current date
+	 * @return int<-1,1>
+	 */
+	private function applyMaterialDateToShipment(Expedition $shipment, $fallbackDate = 0)
+	{
+		$sql = 'SELECT MAX(fm.date_use) as date_use';
+		$sql .= ' FROM '.$this->db->prefix().'fieldservice_material as fm';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'fieldservice_material_shipment as fms ON fms.fk_material = fm.rowid';
+		$sql .= ' WHERE fms.fk_expedition = '.((int) $shipment->id);
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+		$obj = $this->db->fetch_object($resql);
+		$this->db->free($resql);
+
+		$date = $obj && !empty($obj->date_use) ? $this->db->jdate($obj->date_use) : $fallbackDate;
+		if (empty($date)) {
+			return 1;
+		}
+
+		// Not setShippingDate(): it needs the Shipment permission, which a technician
+		// recording materials may not have.
+		$sql = 'UPDATE '.$this->db->prefix().'expedition';
+		$sql .= " SET date_expedition = '".$this->db->idate($date)."'";
+		$sql .= ' WHERE rowid = '.((int) $shipment->id);
+		if (!$this->db->query($sql)) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+		$shipment->date_shipping = $date;
+
 		return 1;
 	}
 
@@ -721,6 +764,10 @@ class FieldServiceShipmentService
 		if (!$this->db->query($sql)) {
 			$this->error = $this->db->lasterror();
 			$this->cleanupCreatedShipmentLine($lineId, $user);
+			return -1;
+		}
+
+		if ($this->applyMaterialDateToShipment($shipment) < 0) {
 			return -1;
 		}
 
@@ -1248,13 +1295,10 @@ class FieldServiceShipmentService
 				return -1;
 			}
 
-			// Core only forces the shipping date while closing, after SHIPPING_VALIDATE has run.
+			// Core only forces the shipping date (to now) while closing, after SHIPPING_VALIDATE has run.
 			// Modules reacting to validation (e.g. warranty start) already need it, so set it first.
 			if ((int) $shipment->status !== Expedition::STATUS_CLOSED && empty($shipment->date_shipping)) {
-				// -2 is a missing permission: valid() reports it, and setClosed() writes the date itself.
-				if ($shipment->setShippingDate($user, dol_now()) === -1) {
-					$this->error = $shipment->error;
-					$this->errors = $shipment->errors;
+				if ($this->applyMaterialDateToShipment($shipment, dol_now()) < 0) {
 					return -1;
 				}
 			}
