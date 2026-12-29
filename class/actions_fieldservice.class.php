@@ -113,10 +113,7 @@ class ActionsFieldService extends CommonHookActions
 	}
 
 	/**
-	 * Show Field Service billing state and its buttons on the Intervention card.
-	 *
-	 * This is deliberately a second status dimension. The core Fichinter status
-	 * continues to represent operational state (Draft/Validated/Done).
+	 * Show the manual billing buttons on the Intervention card.
 	 *
 	 * The core card ignores the returned resprints here, so this hook prints.
 	 *
@@ -140,12 +137,6 @@ class ActionsFieldService extends CommonHookActions
 		$state = new FieldServiceWorkOrderState($this->db);
 		$state->fetchByIntervention((int) $object->id);
 		$billingStatus = $this->getEffectiveBillingStatus($object, $state);
-		$label = $langs->trans($this->getBillingStatusLabelKey($billingStatus));
-
-		print '<div class="inline-block marginrightonly">';
-		print '<span class="opacitymedium">'.$langs->trans('FieldServiceBillingStatus').':</span> ';
-		print dolGetStatus($label, $label, '', $this->getBillingStatusCode($billingStatus), 2);
-		print '</div>';
 
 		$billingAction = $this->getBillingAction($object, $billingStatus);
 		if ($billingAction !== '' && $this->canClassifyBilling($user) && !in_array($action, array('presend', 'editdescription'), true)) {
@@ -153,6 +144,45 @@ class ActionsFieldService extends CommonHookActions
 			$url = $_SERVER['PHP_SELF'].'?id='.((int) $object->id).'&action='.$billingAction.'&token='.newToken();
 			print dolGetButtonAction('', $langs->trans($buttonKey), 'default', $url, '');
 		}
+
+		return 0;
+	}
+
+	/**
+	 * Show the billing state next to the status in the banner of an Intervention.
+	 *
+	 * This is deliberately a second status dimension. The core Fichinter status
+	 * continues to represent operational state (Draft/Validated/Done). Before
+	 * completion the billing state adds nothing to it, so it is not shown.
+	 *
+	 * @param array<string,mixed> $parameters Hook parameters
+	 * @param CommonObject $object Object of the banner
+	 * @param string|null $action Current action
+	 * @param HookManager $hookmanager Hook manager
+	 * @return int
+	 */
+	public function moreHtmlStatus($parameters, &$object, &$action, $hookmanager)
+	{
+		global $langs;
+
+		$this->resprints = '';
+		if (!is_object($object) || $object->element !== 'fichinter' || empty($object->id)) {
+			return 0;
+		}
+
+		$state = new FieldServiceWorkOrderState($this->db);
+		$state->fetchByIntervention((int) $object->id);
+		$billingStatus = $this->getEffectiveBillingStatus($object, $state);
+		if ($billingStatus === FieldServiceWorkOrderState::BILLING_OPEN) {
+			return 0;
+		}
+
+		$langs->load('fieldservice@fieldservice');
+		$label = $langs->trans($this->getBillingStatusLabelKey($billingStatus));
+		$tooltip = $langs->trans('FieldServiceBillingStatus').': '.$label;
+		$this->resprints = ' <span class="classfortooltip" title="'.dol_escape_htmltag($tooltip).'">';
+		$this->resprints .= dolGetStatus($label, $label, '', $this->getBillingStatusCode($billingStatus), 6);
+		$this->resprints .= '</span>';
 
 		return 0;
 	}
