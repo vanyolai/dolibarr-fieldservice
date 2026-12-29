@@ -1323,8 +1323,18 @@ class FieldServiceShipmentService
 				$outputlangs->setDefaultLang($shipment->thirdparty->default_lang);
 			}
 
-			if ($shipment->generateDocument($shipment->model_pdf, $outputlangs) <= 0) {
-				dol_syslog(__METHOD__.' shipment '.$shipment->ref.': '.$shipment->error, LOG_ERR);
+			// A PDF model must not undo the completion, not even by failing hard
+			// or by leaving the transaction level changed.
+			$transactionLevel = $this->db->transaction_opened;
+			try {
+				if ($shipment->generateDocument($shipment->model_pdf, $outputlangs) <= 0) {
+					dol_syslog(__METHOD__.' shipment '.$shipment->ref.': '.$shipment->error, LOG_ERR);
+				}
+			} catch (Throwable $e) {
+				dol_syslog(__METHOD__.' shipment '.$shipment->ref.': '.$e->getMessage(), LOG_ERR);
+			}
+			if ($transactionLevel > 0 && $this->db->transaction_opened > 0) {
+				$this->db->transaction_opened = $transactionLevel;
 			}
 		}
 	}

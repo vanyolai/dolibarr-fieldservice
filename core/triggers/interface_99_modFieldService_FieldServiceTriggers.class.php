@@ -53,7 +53,11 @@ class InterfaceFieldServiceTriggers extends DolibarrTriggers
 		}
 
 		if ($action === 'FICHINTER_CLOSE') {
-			return $this->onInterventionClose($object, $user);
+			$result = $this->onInterventionClose($object, $user);
+			if ($result < 0) {
+				$this->showCloseFailure($langs);
+			}
+			return $result;
 		}
 
 		if ($action === 'FICHINTER_CLASSIFY_BILLED') {
@@ -127,6 +131,31 @@ class InterfaceFieldServiceTriggers extends DolibarrTriggers
 		}
 
 		return 0;
+	}
+
+	/**
+	 * Tell the user why the work order stays open.
+	 *
+	 * The core Intervention card only shows $object->error, while trigger errors
+	 * are returned in $object->errors, so the page would reload without a message.
+	 *
+	 * @param Translate $langs Translation handler
+	 * @return void
+	 */
+	private function showCloseFailure(Translate $langs)
+	{
+		$langs->loadLangs(array('errors', 'stocks', 'sendings', 'fieldservice@fieldservice'));
+
+		$details = array_values(array_filter(array_map('strval', (array) $this->errors)));
+		$messages = array();
+		if (!empty($this->error)) {
+			$messages[] = $langs->trans($this->error, ...array_slice($details, 0, 4));
+		}
+		foreach ($details as $detail) {
+			$messages[] = $langs->trans($detail);
+		}
+
+		setEventMessages($langs->trans('FieldServiceCloseFailed'), array_values(array_unique($messages)), 'errors');
 	}
 
 	/**

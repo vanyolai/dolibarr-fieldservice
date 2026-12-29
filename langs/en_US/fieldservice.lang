@@ -72,3 +72,4 @@ FieldServiceOrderSourceRequired=Choose an order source or explicitly mark the ma
 FieldServiceInvalidOrderSource=Invalid order-source selection
 FieldServiceOrderLineProductMismatch=The selected order line does not contain the selected product or is no longer linked to this work order
 FieldServiceOrderLineQtyExceeded=Order %s / product %s has only %s remaining to ship
+FieldServiceCloseFailed=The work order could not be closed and stays validated. Reason:
