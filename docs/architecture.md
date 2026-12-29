@@ -105,6 +105,8 @@ Field Service deliberately does not use core `Fichinter::STATUS_BILLED` as the w
 
 On successful work completion, Field Service will set the billing state to Waiting for invoicing unless the work order has explicitly been marked non-billable. Later invoice integration must derive Partial/Invoiced from actual source-to-invoice-line mappings, not merely from the existence of an invoice linked to the customer or order.
 
+Invoices may also be issued outside Dolibarr. A completed work order can therefore be classified as fully invoiced by hand on the Intervention card, and set back again. This changes only `billing_status` and `date_billed`; the core status stays Done. Reopening a work order keeps the invoiced state.
+
 This separation allows operationally completed work orders to be closed immediately while still providing a reliable invoicing queue.
 
 ## Future integration
