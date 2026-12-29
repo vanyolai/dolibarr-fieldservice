@@ -229,8 +229,20 @@ class InterfaceFieldServiceTriggers extends DolibarrTriggers
 			return -1;
 		}
 
+		// Core sends the "unbilled" trigger when a Done work order is reopened too.
+		// The status on the object is still the old one at this point. Reopening
+		// must not lose that the work was already invoiced.
+		$reopened = !$billed
+			&& (int) $object->status === Fichinter::STATUS_CLOSED
+			&& (int) ($object->context['newstatus'] ?? -1) === Fichinter::STATUS_VALIDATED;
+		if ($reopened && (int) $state->billing_status !== FieldServiceWorkOrderState::BILLING_PENDING) {
+			return 1;
+		}
+
 		if ($billed) {
 			$targetStatus = FieldServiceWorkOrderState::BILLING_INVOICED;
+		} elseif ($reopened) {
+			$targetStatus = FieldServiceWorkOrderState::BILLING_OPEN;
 		} else {
 			$targetStatus = ((int) $object->status === 3)
 				? FieldServiceWorkOrderState::BILLING_PENDING
