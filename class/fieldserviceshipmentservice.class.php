@@ -1248,6 +1248,17 @@ class FieldServiceShipmentService
 				return -1;
 			}
 
+			// Core only forces the shipping date while closing, after SHIPPING_VALIDATE has run.
+			// Modules reacting to validation (e.g. warranty start) already need it, so set it first.
+			if ((int) $shipment->status !== Expedition::STATUS_CLOSED && empty($shipment->date_shipping)) {
+				// -2 is a missing permission: valid() reports it, and setClosed() writes the date itself.
+				if ($shipment->setShippingDate($user, dol_now()) === -1) {
+					$this->error = $shipment->error;
+					$this->errors = $shipment->errors;
+					return -1;
+				}
+			}
+
 			if ((int) $shipment->status === Expedition::STATUS_DRAFT) {
 				$result = $shipment->valid($user);
 				if ($result < 0) {
