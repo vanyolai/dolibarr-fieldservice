@@ -44,9 +44,10 @@ Module version **0.1.0-dev**. `main` is what `vanyolai/dolibarr-production` cont
 - the date of the material usage as the shipping date;
 - Shipment validation, closing and PDF through the core lifecycle when the work order is completed, with the reason shown when it fails;
 - billing state apart from work completion, a Billing Queue, and classifying a completed work order as billed by hand;
+- links between work orders and customer invoices, with suggested invoices, and a list of invoiced work orders without a linked invoice;
 - billing state next to the work order status, and the number of materials on the tab.
 
-Evidence: tested on a scratch Dolibarr 23 install with a database, and used by the owner on the live system. CI checks PHP syntax only; there are no automatic tests of behaviour.
+Evidence: tested on a scratch Dolibarr 23 install with a database, and used by the owner on the live system. CI checks PHP syntax only. `test/invoice_service_test.php` tests the invoice links; it needs a scratch Dolibarr with the module enabled and rolls its data back. The other behaviour has no automatic tests.
 
 Known deviation: `FieldServiceShipmentService` sets the shipping date of a draft Shipment with SQL, because `Expedition::setShippingDate()` needs the Shipment permission, which a technician may not have. Decide whether technicians get that permission or the date is set through a core method in another way.
 
@@ -72,7 +73,7 @@ Known deviation: `FieldServiceShipmentService` sets the shipping date of a draft
 ### Milestone 2 — billing lifecycle
 - validate Waiting for invoicing / Partially invoiced / Invoiced / No invoicing required;
 - verify Billing Queue filters and permissions;
-- design partial/multiple invoice linkage without a single `fk_facturedet` shortcut.
+- decide whether Partial/Invoiced should also be derived from invoice lines; invoices are linked as a whole for now.
 
 ### Milestone 3 — integration API
 - expose stable provider/service methods for:
