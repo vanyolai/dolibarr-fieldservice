@@ -1,6 +1,6 @@
 # Development Guide — FieldService
 
-> Last reviewed: 2026-10-19
+> Last reviewed: 2026-12-30
 >
 > FieldService is still pre-stable. Repository state and active PRs must be inspected before every subtree update.
 
@@ -8,7 +8,7 @@
 
 ```text
 canonical source: vanyolai/dolibarr-fieldservice
-intended source:  main
+source branch:    main
 consumer prefix:  htdocs/custom/fieldservice
 subtree mode:     squashed
 ```
@@ -33,28 +33,22 @@ A service vehicle is a normal Dolibarr warehouse, not a parallel inventory model
 
 ## Current implementation state
 
-Standalone `main` currently contains:
+Module version **0.1.0-dev**. `main` is what `vanyolai/dolibarr-production` contains.
+
+`main` contains:
 - module skeleton and material data model;
-- material usage CRUD;
-- scanner-friendly product entry;
-- LOT and serial allocation;
-- atomic creation of batch-managed material lines.
+- material usage CRUD with scanner-friendly product entry;
+- LOT and serial allocation, atomic creation of batch-managed material lines;
+- draft native Shipments kept in step with material usage, with the warehouse and LOT/SN of each line;
+- free extra materials next to customer-order lines;
+- the date of the material usage as the shipping date;
+- Shipment validation, closing and PDF through the core lifecycle when the work order is completed, with the reason shown when it fails;
+- billing state apart from work completion, a Billing Queue, and classifying a completed work order as billed by hand;
+- billing state next to the work order status, and the number of materials on the tab.
 
-Recent validated main commits:
-- `8a4821bb46d0` — module/data-model scaffold;
-- `493e65d75b18` — material usage CRUD;
-- `d917d728ab58` — LOT/SN allocation and scanner-first flow.
+Evidence: tested on a scratch Dolibarr 23 install with a database, and used by the owner on the live system. CI checks PHP syntax only; there are no automatic tests of behaviour.
 
-Draft PR #4, **Shipment integration and billing queue**, is the next major block. It adds:
-- synchronization of material usage to draft native Shipments;
-- per-material warehouse preservation;
-- LOT/SN detail in Shipment batch data;
-- no direct stock-table writes;
-- close/finalization through core Expedition lifecycle;
-- order-aware origin when exactly one linked order is unambiguous;
-- free extra materials alongside order lines;
-- independent operational completion and billing status;
-- dedicated Billing Queue.
+Known deviation: `FieldServiceShipmentService` sets the shipping date of a draft Shipment with SQL, because `Expedition::setShippingDate()` needs the Shipment permission, which a technician may not have. Decide whether technicians get that permission or the date is set through a core method in another way.
 
 ## Invariants
 
@@ -69,12 +63,11 @@ Draft PR #4, **Shipment integration and billing queue**, is the next major block
 ## Roadmap
 
 ### Milestone 1 — accept shipment integration
-- complete end-to-end tests for PR #4;
+- turn the manual end-to-end checks of the shipment flow into automatic tests;
 - verify add/edit/delete synchronization with draft Shipment;
 - verify per-line warehouse and LOT/SN;
 - verify work-order closure finalizes shipments correctly;
-- verify Dolibarr's configured shipment stock timing remains authoritative;
-- resolve source/consumer drift and merge the accepted tree to standalone `main`.
+- verify Dolibarr's configured shipment stock timing remains authoritative.
 
 ### Milestone 2 — billing lifecycle
 - validate Waiting for invoicing / Partially invoiced / Invoiced / No invoicing required;
@@ -102,9 +95,7 @@ Draft PR #4, **Shipment integration and billing queue**, is the next major block
 
 ## Subtree update
 
-Do not blindly pull until the source branch is known to contain the accepted integrated tree.
-
-Intended long-term command:
+Merge the pull request of the subtree update with a merge commit. After a squash merge the next `git subtree pull` loses its base.
 
 ```bash
 git subtree pull \
