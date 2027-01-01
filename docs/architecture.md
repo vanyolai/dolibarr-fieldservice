@@ -105,7 +105,19 @@ Field Service deliberately does not use core `Fichinter::STATUS_BILLED` as the w
 
 On successful work completion, Field Service will set the billing state to Waiting for invoicing unless the work order has explicitly been marked non-billable. Later invoice integration must derive Partial/Invoiced from actual source-to-invoice-line mappings, not merely from the existence of an invoice linked to the customer or order.
 
-Invoices may also be issued outside Dolibarr. A completed work order can therefore be classified as fully invoiced by hand on the Intervention card, and set back again. This changes only `billing_status` and `date_billed`; the core status stays Done. Reopening a work order keeps the invoiced state.
+Invoices may also be issued outside Dolibarr. A completed work order can therefore be classified as fully or partially invoiced by hand, and set back again. This changes only `billing_status` and `date_billed`; the core status stays Done. Reopening a work order keeps the invoiced state.
+
+### Linked invoices
+
+Classifying a work order as invoiced opens `invoice.php`, where the customer's invoices that cover the work are ticked. `FieldServiceInvoiceService` stores them as native object links (`llx_element_element`, Intervention as source, invoice as target), the same direction core uses for an invoice created from an Intervention. There is no table of our own, so both cards show the link and core can remove it. Many-to-many is allowed.
+
+The user decides both the links and the billing state. Invoices are only suggested:
+
+- *Suggested* (ticked in advance): the invoice belongs to the same order or shipment, or its text holds the reference of the work order, its order or shipment, or a customer reference that has a digit in it;
+- *Possible* (not ticked): dated from the start of the work to 45 days after it, and it either has all the materials used or is the only unlinked invoice of the customer in that period;
+- an invoice with a credit note is never suggested.
+
+Taking back the invoiced state keeps the links. If a linked invoice is deleted, the work order shows up in the list of invoiced work orders without an invoice.
 
 This separation allows operationally completed work orders to be closed immediately while still providing a reliable invoicing queue.
 

@@ -44,11 +44,11 @@ class ActionsFieldService extends CommonHookActions
 	}
 
 	/**
-	 * Handle the manual billing classification of a work order.
+	 * Take back the manual billing classification of a work order.
 	 *
-	 * Invoices may be issued outside Dolibarr, so the billing state can be set by
-	 * hand. The core Fichinter status is left alone. The action names differ from
-	 * the core "classifybilled", which would overwrite the Done status.
+	 * Classifying as billed happens on invoice.php, where the invoices are linked.
+	 * The core Fichinter status is left alone. The action name differs from the
+	 * core "classifyunbilled". Linked invoices stay linked.
 	 *
 	 * @param array<string,mixed> $parameters Hook parameters
 	 * @param CommonObject $object Intervention
@@ -63,11 +63,10 @@ class ActionsFieldService extends CommonHookActions
 		if (($parameters['currentcontext'] ?? '') !== 'interventioncard' || empty($object->id)) {
 			return 0;
 		}
-		if (!in_array($action, array(self::ACTION_BILLED, self::ACTION_UNBILLED), true)) {
+		if ($action !== self::ACTION_UNBILLED) {
 			return 0;
 		}
 
-		$requested = $action;
 		$action = '';
 		$langs->load('fieldservice@fieldservice');
 
@@ -83,18 +82,14 @@ class ActionsFieldService extends CommonHookActions
 		}
 
 		// The page may be stale: only run the action that is offered right now.
-		if ($this->getBillingAction($object, $this->getEffectiveBillingStatus($object, $state)) !== $requested) {
+		if ($this->getBillingAction($object, $this->getEffectiveBillingStatus($object, $state)) !== self::ACTION_UNBILLED) {
 			$this->errors[] = $langs->trans('FieldServiceBillingChangeNotAllowed');
 			return -1;
 		}
 
-		if ($requested === self::ACTION_BILLED) {
-			$targetStatus = FieldServiceWorkOrderState::BILLING_INVOICED;
-		} else {
-			$targetStatus = (int) $object->status === Fichinter::STATUS_CLOSED
-				? FieldServiceWorkOrderState::BILLING_PENDING
-				: FieldServiceWorkOrderState::BILLING_OPEN;
-		}
+		$targetStatus = (int) $object->status === Fichinter::STATUS_CLOSED
+			? FieldServiceWorkOrderState::BILLING_PENDING
+			: FieldServiceWorkOrderState::BILLING_OPEN;
 
 		$this->db->begin();
 		$result = $state->ensureForIntervention((int) $object->id, $user);
@@ -140,9 +135,14 @@ class ActionsFieldService extends CommonHookActions
 
 		$billingAction = $this->getBillingAction($object, $billingStatus);
 		if ($billingAction !== '' && $this->canClassifyBilling($user) && !in_array($action, array('presend', 'editdescription'), true)) {
-			$buttonKey = $billingAction === self::ACTION_BILLED ? 'FieldServiceClassifyBilled' : 'FieldServiceClassifyUnbilled';
-			$url = $_SERVER['PHP_SELF'].'?id='.((int) $object->id).'&action='.$billingAction.'&token='.newToken();
-			print dolGetButtonAction('', $langs->trans($buttonKey), 'default', $url, '');
+			$invoiceUrl = dol_buildpath('/fieldservice/invoice.php', 1).'?id='.((int) $object->id);
+			if ($billingAction === self::ACTION_BILLED) {
+				print dolGetButtonAction('', $langs->trans('FieldServiceClassifyBilled'), 'default', $invoiceUrl, '');
+			} else {
+				$url = $_SERVER['PHP_SELF'].'?id='.((int) $object->id).'&action='.self::ACTION_UNBILLED.'&token='.newToken();
+				print dolGetButtonAction('', $langs->trans('FieldServiceInvoices'), 'default', $invoiceUrl, '');
+				print dolGetButtonAction('', $langs->trans('FieldServiceClassifyUnbilled'), 'default', $url, '');
+			}
 		}
 
 		return 0;
@@ -194,7 +194,7 @@ class ActionsFieldService extends CommonHookActions
 	 * @param User $user User
 	 * @return bool
 	 */
-	private function canClassifyBilling($user)
+	public function canClassifyBilling($user)
 	{
 		return empty($user->socid) && $user->hasRight('ficheinter', 'creer');
 	}
@@ -206,7 +206,7 @@ class ActionsFieldService extends CommonHookActions
 	 * @param int $billingStatus Effective billing state
 	 * @return string ACTION_BILLED, ACTION_UNBILLED or '' when there is none
 	 */
-	private function getBillingAction($object, $billingStatus)
+	public function getBillingAction($object, $billingStatus)
 	{
 		// When core manages the billed state itself, its own buttons apply.
 		if ($this->hasCoreBilledField() || (int) $object->status === Fichinter::STATUS_BILLED) {
@@ -229,7 +229,7 @@ class ActionsFieldService extends CommonHookActions
 	 * @param FieldServiceWorkOrderState $state State, already fetched if stored
 	 * @return int
 	 */
-	private function getEffectiveBillingStatus($object, $state)
+	public function getEffectiveBillingStatus($object, $state)
 	{
 		return $this->resolveBillingStatus(
 			(int) $object->status,
