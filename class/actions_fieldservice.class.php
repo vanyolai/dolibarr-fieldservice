@@ -259,6 +259,30 @@ class ActionsFieldService extends CommonHookActions
 	}
 
 	/**
+	 * Add the billing-state cell to the filter row of the Intervention list.
+	 *
+	 * The column has no filter, but without this cell every later filter of the
+	 * row is shifted one column to the left.
+	 *
+	 * @param array<string,mixed> $parameters Hook parameters
+	 * @param CommonObject $object List object
+	 * @param string|null $action Current action
+	 * @param HookManager $hookmanager Hook manager
+	 * @return int
+	 */
+	public function printFieldListOption($parameters, &$object, &$action, $hookmanager)
+	{
+		$this->resprints = '';
+		if (($parameters['currentcontext'] ?? '') !== 'interventionlist' || $this->hasCoreBilledField()) {
+			return 0;
+		}
+
+		$this->resprints = '<td class="liste_titre"></td>';
+
+		return 0;
+	}
+
+	/**
 	 * Add billing-state column title to Intervention list.
 	 *
 	 * @param array<string,mixed> $parameters Hook parameters
@@ -277,7 +301,7 @@ class ActionsFieldService extends CommonHookActions
 		}
 
 		$langs->load('fieldservice@fieldservice');
-		$this->resprints = '<td class="liste_titre">'.$langs->trans('FieldServiceBillingStatus').'</td>';
+		$this->resprints = getTitleFieldOfList('FieldServiceBillingStatus', 0, $_SERVER['PHP_SELF'], '', '', '', '', null, null, 'center ');
 		if (isset($parameters['totalarray']) && is_array($parameters['totalarray'])) {
 			$parameters['totalarray']['nbfield']++;
 		}
@@ -287,6 +311,9 @@ class ActionsFieldService extends CommonHookActions
 
 	/**
 	 * Add billing-state value to each Intervention list row.
+	 *
+	 * As on the card, nothing is shown before completion. The wide "in progress"
+	 * badge only repeated the work status and pushed the list off the screen.
 	 *
 	 * @param array<string,mixed> $parameters Hook parameters
 	 * @param CommonObject $object List object
@@ -316,8 +343,12 @@ class ActionsFieldService extends CommonHookActions
 			$billingStatus = $this->resolveBillingStatus($coreStatus, false, 0, null);
 		}
 
-		$label = $langs->trans($this->getBillingStatusLabelKey($billingStatus));
-		$this->resprints = '<td>'.dolGetStatus($label, $label, '', $this->getBillingStatusCode($billingStatus), 2).'</td>';
+		$badge = '';
+		if ($billingStatus !== FieldServiceWorkOrderState::BILLING_OPEN) {
+			$label = $langs->trans($this->getBillingStatusLabelKey($billingStatus));
+			$badge = dolGetStatus($label, $label, '', $this->getBillingStatusCode($billingStatus), 2);
+		}
+		$this->resprints = '<td class="center">'.$badge.'</td>';
 
 		if (isset($parameters['totalarray']) && is_array($parameters['totalarray']) && empty($parameters['i'])) {
 			$parameters['totalarray']['nbfield']++;

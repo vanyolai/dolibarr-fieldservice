@@ -45,7 +45,7 @@ Module version **0.1.0-dev**. `main` is what `vanyolai/dolibarr-production` cont
 - Shipment validation, closing and PDF through the core lifecycle when the work order is completed, with the reason shown when it fails;
 - billing state apart from work completion, a Billing Queue, and classifying a completed work order as billed by hand;
 - links between work orders and customer invoices, with suggested invoices, and a list of invoiced work orders without a linked invoice;
-- billing state next to the work order status, and the number of materials on the tab.
+- billing state next to the work order status and in its own column of the work order list (empty before completion), and the number of materials on the tab.
 
 Evidence: tested on a scratch Dolibarr 23 install with a database, and used by the owner on the live system. CI checks PHP syntax only. `test/invoice_service_test.php` tests the invoice links; it needs a scratch Dolibarr with the module enabled and rolls its data back. The other behaviour has no automatic tests.
 
